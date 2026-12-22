@@ -1,8 +1,29 @@
 // microKORG XL SysEx protocol, per Korg "microKORG XL MIDI Implementation" rev 1.01.
 // Header for every model-specific message: F0 42 3g 7E <func> ... F7  (g = global MIDI channel)
+// The microKORG XL+ uses the same messages and program format, but identifies as family 19 01 and,
+// like other Korgs with a two-byte family ID, uses the extended model ID: F0 42 3g 00 01 19 <func> ... F7
 
 export const KORG = 0x42;
 export const MODEL_ID = 0x7e; // microKORG XL (original microKORG is 0x58, which is why MS2000-era tools don't apply)
+
+export const MODELS = {
+  xl: { name: 'microKORG XL', family: [0x7e, 0x00], id: [0x7e] },
+  xlplus: { name: 'microKORG XL+', family: [0x19, 0x01], id: [0x00, 0x01, 0x19] },
+};
+
+const modelForFamily = (lsb, msb) =>
+  Object.keys(MODELS).find(k => MODELS[k].family[0] === lsb && MODELS[k].family[1] === msb) || null;
+
+// The model messages are addressed to. Remembered across pages (the sequencer runs in its own page).
+const storedModel = () => { try { return globalThis.localStorage?.getItem('mkxl.model'); } catch { return null; } };
+let model = MODELS[storedModel()] ? storedModel() : 'xl';
+
+export const currentModel = () => model;
+export function setModel(key) {
+  if (!MODELS[key]) return;
+  model = key;
+  try { globalThis.localStorage?.setItem('mkxl.model', key); } catch { /* storage unavailable */ }
+}
 
 export const FUNC = {
   CURRENT_PROGRAM_DUMP_REQUEST: 0x10,
@@ -46,7 +67,7 @@ export function encode8to7(data) {
   return out;
 }
 
-const header = ch => [0xf0, KORG, 0x30 | (ch & 0x0f), MODEL_ID];
+const header = ch => [0xf0, KORG, 0x30 | (ch & 0x0f), ...MODELS[model].id];
 
 export const msg = {
   deviceInquiry: () => [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7],
@@ -73,24 +94,28 @@ export function parse(bytes) {
   const b = Array.from(bytes);
   if (b[0] !== 0xf0 || b[b.length - 1] !== 0xf7) return null;
   if (b[1] === 0x7e && b[3] === 0x06 && b[4] === 0x02) {
+    const model = b[5] === KORG ? modelForFamily(b[6], b[7]) : null;
     return {
       type: 'identity', channel: b[2] & 0x0f, manufacturer: b[5],
       family: b[6] | (b[7] << 7), member: b[8] | (b[9] << 7),
       version: `${b[12]}.${String(b[10]).padStart(2, '0')}`,
-      isXL: b[5] === KORG && b[6] === MODEL_ID,
+      model, isXL: !!model,
     };
   }
   // Korg "search device" reply: F0 42 50 01 0fgggg echo family(2) member(2) minor(2) major(2) F7
   if (b[1] === KORG && b[2] === 0x50 && b[3] === 0x01) {
+    const model = modelForFamily(b[6], b[7]);
     return {
-      type: 'search', channel: b[4] & 0x0f, sysexFiltered: !!(b[4] & 0x10), isXL: b[6] === MODEL_ID,
+      type: 'search', channel: b[4] & 0x0f, sysexFiltered: !!(b[4] & 0x10), model, isXL: !!model,
       version: b.length >= 15 ? `${b[12]}.${String(b[10]).padStart(2, '0')}` : '',
     };
   }
-  if (b[1] !== KORG || (b[2] & 0xf0) !== 0x30 || b[3] !== MODEL_ID) return null;
+  if (b[1] !== KORG || (b[2] & 0xf0) !== 0x30) return null;
+  const idLen = Object.values(MODELS).map(m => m.id).find(id => id.every((x, i) => b[3 + i] === x))?.length;
+  if (!idLen) return null;
   const channel = b[2] & 0x0f;
-  const func = b[4];
-  const body = b.slice(5, -1);
+  const func = b[3 + idLen];
+  const body = b.slice(4 + idLen, -1);
   switch (func) {
     case FUNC.CURRENT_PROGRAM_DUMP:
       return { type: 'currentProgram', channel, data: decode7to8(body) };

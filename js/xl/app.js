@@ -1,4 +1,4 @@
-import { msg, parse, splitSysex, hex, FUNC } from './sysex.js';
+import { msg, parse, splitSysex, hex, FUNC, MODELS, setModel } from './sysex.js';
 import {
   PROGRAM_SIZE, PROGRAM_PARAMS, timbreParams, vocoderParams, fxParams, arpParams, oscCtrlLabelsFor,
   getValue, setValue, format, range, programName, setProgramName, slotName, initProgram,
@@ -241,6 +241,7 @@ function handleSysex(m) {
   switch (m.type) {
     case 'identity':
       if (m.isXL) {
+        setModel(m.model);
         state.channel = m.channel;
         $('#midi-ch').value = m.channel;
       }
@@ -291,8 +292,8 @@ function calibrate(data) {
 function describe(m) {
   if (!m) return 'SysEx (other device)';
   switch (m.type) {
-    case 'identity': return m.isXL ? `Identity: microKORG XL v${m.version}, ch ${m.channel + 1}` : 'Identity: other device';
-    case 'search': return m.isXL ? `Search reply: microKORG XL, ch ${m.channel + 1}${m.sysexFiltered ? ' (SysEx disabled!)' : ''}` : 'Search reply: other Korg device';
+    case 'identity': return m.isXL ? `Identity: ${MODELS[m.model].name} v${m.version}, ch ${m.channel + 1}` : 'Identity: other device';
+    case 'search': return m.isXL ? `Search reply: ${MODELS[m.model].name}, ch ${m.channel + 1}${m.sysexFiltered ? ' (SysEx disabled!)' : ''}` : 'Search reply: other Korg device';
     case 'currentProgram': return `Current program "${programName(m.data)}" (${m.data.length} bytes)`;
     case 'program': return `Program ${slotName(m.program)} "${programName(m.data)}"`;
     case 'global': return `Global data (${m.data.length} bytes)`;
@@ -447,10 +448,11 @@ async function findSynthOnce({ quiet = false } = {}) {
   $('#midi-in').value = found.input.id;
   $('#midi-out').value = found.output.id;
   applyPorts();
+  setModel(found.reply.model);
   state.channel = found.reply.channel;
   $('#midi-ch').value = found.reply.channel;
   state.synthFound = true;
-  setStatus(`microKORG XL found${found.reply.version ? ` (v${found.reply.version})` : ''} · ch ${found.reply.channel + 1}`, 'ok');
+  setStatus(`${MODELS[found.reply.model].name} found${found.reply.version ? ` (v${found.reply.version})` : ''} · ch ${found.reply.channel + 1}`, 'ok');
   state.slot = null; // the current-program dump doesn't say which slot it came from
   await getFromSynth();
 }
