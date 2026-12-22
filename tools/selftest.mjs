@@ -1,6 +1,6 @@
 // Offline checks for the SysEx codec and parameter map: node tools/selftest.mjs
 import assert from 'node:assert/strict';
-import { encode8to7, decode7to8, msg, parse, splitSysex } from '../js/xl/sysex.js';
+import { encode8to7, decode7to8, msg, parse, splitSysex, FUNC, setModel } from '../js/xl/sysex.js';
 import { PROGRAM_SIZE, PROGRAM_PARAMS, timbreParams, vocoderParams, fxParams, arpParams, TABLES,
   getValue, setValue, format, range, initProgram, programName, slotName, voicing } from '../js/xl/params.js';
 
@@ -101,7 +101,23 @@ assert.ok(realId.isXL); assert.equal(realId.channel, 1); assert.equal(realId.ver
 const realSearch = parse([0xF0, 0x42, 0x50, 0x01, 0x01, 0x11, 0x7E, 0x00, 0x00, 0x00, 0x04, 0x01, 0x01, 0x00, 0xF7]);
 assert.equal(realSearch.type, 'search'); assert.ok(realSearch.isXL); assert.equal(realSearch.channel, 1);
 assert.equal(realSearch.sysexFiltered, false); assert.equal(realSearch.version, '1.04');
+assert.equal(realId.model, 'xl'); assert.equal(realSearch.model, 'xl');
 console.log('ok — real device replies parse correctly');
+
+// microKORG XL+: family 19 01, extended model ID 00 01 19 in model-specific messages.
+const plusId = parse([0xF0, 0x7E, 0x01, 0x06, 0x02, 0x42, 0x19, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0xF7]);
+assert.ok(plusId.isXL); assert.equal(plusId.model, 'xlplus'); assert.equal(plusId.channel, 1);
+const plusSearch = parse([0xF0, 0x42, 0x50, 0x01, 0x01, 0x11, 0x19, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0xF7]);
+assert.equal(plusSearch.model, 'xlplus');
+assert.equal(parse([0xF0, 0x7E, 0x01, 0x06, 0x02, 0x42, 0x58, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0xF7]).isXL, false);
+setModel('xlplus');
+const plusReq = msg.currentProgramRequest(1);
+assert.deepEqual(plusReq.slice(0, 7), [0xF0, 0x42, 0x31, 0x00, 0x01, 0x19, FUNC.CURRENT_PROGRAM_DUMP_REQUEST]);
+const plusDump = parse([0xF0, 0x42, 0x31, 0x00, 0x01, 0x19, FUNC.CURRENT_PROGRAM_DUMP, ...encode8to7(full), 0xF7]);
+assert.equal(plusDump.type, 'currentProgram'); assert.deepEqual(plusDump.data, full);
+setModel('xl');
+assert.equal(msg.currentProgramRequest(1)[3], 0x7E);
+console.log('ok — microKORG XL+ messages');
 
 // Sound types: every bundled preset gets a known type, and every reviewed correction matches a real preset.
 import { soundType, TYPES } from '../js/xl/soundtype.js';
